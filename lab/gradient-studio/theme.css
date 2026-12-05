@@ -1,31 +1,24 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Inter+Tight:wght@700;800&display=swap");
+
 :root {
   color-scheme: light dark;
-  --page: #f7f9fc;
-  --surface: #fff;
-  --stage: #f7f9fc;
-  --line: #e3e9f1;
-  --ink: #192231;
-  --muted: #536175;
-  --wash: #edf1f7;
-  --accent: #315faa;
-  --selected: #e8effa;
-  --radius: 15px;
+  --page: light-dark(#fff, #1e1e1e);
+  --surface: var(--page);
+  --stage: light-dark(#f4f4f4, #303030);
+  --line: light-dark(#e3e3e3, #414141);
+  --ink: light-dark(#141414, #f1f1f1);
+  --muted: light-dark(#666, #a5a5a5);
+  --wash: var(--stage);
+  --accent: light-dark(#0068b5, #86cbff);
+  --selected: color-mix(in srgb, #0d99ff 16%, var(--surface));
+  --radius: 4px;
   color: var(--ink);
 }
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --page: #182131;
-    --surface: #141b26;
-    --stage: #182131;
-    --line: #304058;
-    --ink: #f0f4fa;
-    --muted: #bec9d9;
-    --wash: #232f42;
-    --accent: #86b4ff;
-    --selected: #293a54;
-  }
+body { font-family: Inter, "PingFang SC", "Noto Sans SC", system-ui, sans-serif; }
+:root[data-lab-embedded] body {
+  background: var(--page) radial-gradient(light-dark(#dedede, #333) 1px, transparent 1.2px) 0 0 / 22px 22px;
 }
+.art-name, .section-head h3 { font-family: "Inter Tight", Inter, system-ui, sans-serif; }
 
 :root[data-lab-embedded] body { min-width: 0; }
 :root[data-lab-embedded] .topbar { position: sticky; top: 0; z-index: 4; }
