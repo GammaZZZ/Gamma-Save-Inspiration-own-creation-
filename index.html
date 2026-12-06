@@ -154,7 +154,7 @@ main{padding:0 22px 20px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Inter+Tight:wght@700;800&amp;display=swap">
-<link rel="stylesheet" href="./canvas.css?v=2">
+<link rel="stylesheet" href="./canvas.css?v=3">
 </head>
 <body>
 
@@ -173,7 +173,7 @@ main{padding:0 22px 20px}
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
           <circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14" stroke-linecap="round"/>
         </svg>
-        <input id="q" type="search" aria-label="搜索网站" placeholder="搜索名称、用途、标签（跨全部分类）" autocomplete="off">
+        <input id="q" type="search" aria-label="搜索全站" placeholder="搜索全站的资源和组件" autocomplete="off">
       </div>
       <span class="kbd">/</span>
       <span class="spacer"></span>
@@ -181,7 +181,17 @@ main{padding:0 22px 20px}
       <button class="tbtn" id="seenBtn" type="button">清除打开记录</button>
       <button class="tbtn ghost" id="addBtn" type="button">添加</button>
     </div>
-    <main id="main"></main>
+    <main id="main">
+      <p id="search-status" class="search-status" role="status" hidden></p>
+      <section class="lab-section" aria-labelledby="lab-heading" hidden>
+        <div class="sec-h"><h2 id="lab-heading">组件实验室</h2>
+          <button class="info" type="button" aria-label="关于组件实验室"
+            data-info="预览可直接互动。打开组件可调参数、查看和下载源码。"><i aria-hidden="true">i</i></button>
+        </div>
+        <div id="lab-gallery"></div>
+      </section>
+      <div class="directory-results" id="directory-results"></div>
+    </main>
     <footer class="pagefoot">
       <span>© 2026 Gamma Z. · 资源来源为各收录站点</span>
       <span id="dbState"></span>
@@ -243,6 +253,9 @@ const CATMAP = Object.fromEntries(CATS.map(c => [c.code, c]));
 const LAB = "lab";
 const LAB_HASH = "#components";
 let labController = null;
+let labModule = null;
+let labLoad = null;
+let labError = false;
 const state = { q: "", cat: "01", directoryCat: "01", starsOnly: false, stars: new Set(),
                 custom: [], seen: new Set(), last: "" };
 let db = null;
@@ -286,13 +299,58 @@ function saveSeen(){
   if (db){ db.doc("prefs/seen").set({ ids: [...state.seen], last: state.last }).catch(() => {}); }
 }
 
-function matches(it){
-  if (state.starsOnly && !state.stars.has(it.id)) return false;
-  const q = state.q.trim().toLowerCase();
-  if (!q) return it.c === state.cat;          // 没搜索时只看当前分类
-  const c = CATMAP[it.c] || {};                // 搜索时跨全部分类
-  const hay = [it.n, it.d, (it.t||[]).join(" "), it.u, c.cn, c.en].join(" ").toLowerCase();
-  return q.split(/\s+/).every(w => hay.includes(w));
+const normalizeSearch = value => String(value ?? "").normalize("NFKC").toLowerCase().trim();
+const relatedTerms = [
+  ["动效", "动画", "animation"],
+  ["悬停", "hover"],
+  ["拖拽", "拖动", "drag"],
+  ["着色器", "shader", "shaders"],
+  ["渐变", "gradient"],
+  ["涟漪", "ripple"],
+  ["配色", "palette", "色板", "调色板"],
+  ["原型", "prototype", "prototyping"],
+  ["组件", "component", "components"],
+  ["字体", "font", "fonts", "typography"],
+];
+const aliases = new Map(relatedTerms.flatMap(group => group.map(term => [term, group])));
+function searchTerms(query){
+  return [...new Set(normalizeSearch(query).split(/[\s,，、；;]+/).filter(Boolean))];
+}
+function searchScore(terms, {title, summary, metadata, category}){
+  const fields = [title, summary, metadata, category].map(normalizeSearch);
+  const weights = [10, 5, 3, 1];
+  let score = 0;
+  for (const term of terms) {
+    const variants = aliases.get(term) || [];
+    const match = Math.max(...fields.map((field, i) => {
+      if (field.includes(term)) return weights[i] * 2;
+      return variants.some(variant => field.includes(variant)) ? weights[i] : 0;
+    }));
+    if (!match) return 0;
+    score += match;
+  }
+  if (fields[0] === terms.join(" ")) score += 25;
+  return score;
+}
+function ranked(items, terms, fields){
+  return items.map(item => ({item, score: searchScore(terms, fields(item))}))
+    .filter(result => result.score > 0)
+    .sort((a, b) => b.score - a.score);
+}
+function siteFields(item){
+  const category = CATMAP[item.c];
+  return {
+    title: item.n, summary: item.d,
+    metadata: [item.u, host(item.u), ...(item.t || [])].join(" "),
+    category: [category?.cn, category?.en, category?.note].join(" "),
+  };
+}
+function componentFields(item){
+  return {
+    title: item.name, summary: [item.description, item.hint].join(" "),
+    metadata: [item.id, item.keywords, ...(item.files || []), item.standalone, item.download, item.studio].join(" "),
+    category: "组件实验室 React 交互组件 预览 源码",
+  };
 }
 
 function rowHTML(it){
@@ -340,6 +398,7 @@ let shotBoxes = [], shotRaf = 0, shotObs = null;
 function setupShots(){
   shotBoxes = [...document.querySelectorAll(".shotbox")];
   if (shotObs) shotObs.disconnect();
+  if (!shotBoxes.length) return;
   shotObs = new IntersectionObserver((entries, obs) => {
     entries.forEach(e => {
       if (!e.isIntersecting) return;
@@ -412,8 +471,7 @@ function render(){
   hidePv();
   const items = all();
   ITEM_BY_ID = Object.fromEntries(items.map(it => [it.id, it]));
-  const shown = items.filter(matches);
-  const counts = {[LAB]: 5};
+  const counts = {[LAB]: labModule?.components.length ?? 5};
   items.forEach(it => counts[it.c] = (counts[it.c] || 0) + 1);
   nav.querySelectorAll("[data-cat]").forEach(button => {
     const { cat } = button.dataset;
@@ -424,53 +482,87 @@ function render(){
   star.classList.toggle("on", state.starsOnly);
   star.setAttribute("aria-pressed", String(state.starsOnly));
 
-  const main = document.getElementById("main");
-  const search = document.getElementById("q");
+  const terms = searchTerms(state.q);
+  const searching = terms.length > 0;
   const inLab = state.cat === LAB;
-  search.placeholder = inLab ? "搜索组件名称或交互" : "搜索名称、用途、标签（跨全部分类）";
-  search.setAttribute("aria-label", inLab ? "搜索组件" : "搜索网站");
+  const sites = state.starsOnly ? items.filter(item => state.stars.has(item.id)) : items;
+  const results = searching
+    ? ranked(sites, terms, siteFields)
+    : sites.filter(item => item.c === state.cat).map(item => ({item, score: 0}));
+  const wantLab = !state.starsOnly && (inLab || searching);
+  const components = labModule && wantLab
+    ? searching
+      ? ranked(labModule.components, terms, componentFields).map(result => result.item)
+      : labModule.components
+    : [];
+  renderLab(wantLab, searching, components);
+  renderSites(results, searching, inLab, components.length, wantLab && !labModule);
+}
 
-  if (inLab) {
-    const existingHost = main.querySelector("#lab-gallery");
-    if (existingHost) {
-      labController?.update(state.q);
-      return;
-    }
-    main.innerHTML = `<section class="lab-section" aria-labelledby="lab-heading">
-      <div class="sec-h"><h2 id="lab-heading">组件实验室</h2>
-        ${infoButton("关于组件实验室", "预览可直接互动。打开组件可调参数、查看和下载源码。")}</div>
-      <div id="lab-gallery"><div class="empty" role="status">正在加载组件…</div></div>
-    </section>`;
-    const host = main.querySelector("#lab-gallery");
-    import("./lab/gallery.js?v=5")
-      .then(({mountGallery}) => {
-        if (host.isConnected) labController = mountGallery(host, state.q);
-      })
-      .catch(() => {
-        if (host.isConnected) host.innerHTML = '<div class="empty" role="status"><b>组件暂未加载</b>刷新页面后再试。</div>';
-      });
+function renderLab(wantLab, searching, components){
+  const host = document.getElementById("lab-gallery");
+  const section = host.closest(".lab-section");
+  section.hidden = !wantLab || (searching && labModule && !components.length);
+  if (section.hidden) {
+    labController?.unmount();
+    labController = null;
     return;
   }
-  labController?.unmount();
-  labController = null;
-  if (!shown.length){
-    main.innerHTML = `<div class="empty canvas-frame"><b>没有匹配的网站</b>换个关键词，或切换分类。</div>`;
+  if (labModule) {
+    if (labController) labController.update(components, searching);
+    else labController = labModule.mountGallery(host, components, searching);
     return;
   }
-  main.innerHTML = CATS.map(c => {
-    const list = shown.filter(it => it.c === c.code);
-    if (!list.length) return "";
-    const gal = GALLERY.has(c.code);
-    return `<section class="canvas-frame result-frame" aria-labelledby="category-${c.code}-heading"
-       style="--topic:${topicColor(c.code)}">
+  if (!labLoad && !labError) {
+    labLoad = import("./lab/gallery.js?v=6").then(module => {
+      labModule = module;
+      render();
+    }, () => {
+      labError = true;
+      render();
+    });
+  }
+  host.innerHTML = labError
+    ? '<div class="empty"><b>组件暂未加载</b>刷新页面后再试。</div>'
+    : '<div class="empty">正在加载组件…</div>';
+}
+
+function renderSites(results, searching, inLab, componentCount, labPending){
+  const status = document.getElementById("search-status");
+  const directory = document.getElementById("directory-results");
+  status.hidden = !searching;
+  if (searching) {
+    const scope = state.starsOnly ? "收藏搜索" : "全站搜索";
+    status.textContent = labPending
+      ? `${scope} · ${results.length} 个资源 · ${labError ? "组件暂不可用" : "正在搜索组件"}`
+      : `${scope} · ${results.length} 个资源${state.starsOnly ? "" : ` · ${componentCount} 个组件`}`;
+  }
+  if (!results.length) {
+    const empty = searching ? !componentCount && !labPending : !inLab;
+    directory.innerHTML = empty
+      ? '<div class="empty canvas-frame"><b>没有匹配结果</b>试试用途、功能或更短的关键词。</div>'
+      : "";
+    setupShots();
+    return;
+  }
+  const groups = new Map();
+  for (const {item} of results) {
+    if (!groups.has(item.c)) groups.set(item.c, []);
+    groups.get(item.c).push(item);
+  }
+  directory.innerHTML = [...groups].map(([code, list]) => {
+    const c = CATMAP[code];
+    const gal = !searching && GALLERY.has(code);
+    return `<section class="canvas-frame result-frame" aria-labelledby="category-${code}-heading"
+       style="--topic:${topicColor(code)}">
       <span class="frame-name" aria-hidden="true">${esc(c.cn)}</span>
-      <div class="sec-h"><h2 id="category-${c.code}-heading">${esc(c.cn)}</h2>
+      <div class="sec-h"><h2 id="category-${code}-heading">${esc(c.cn)}</h2>
         ${infoButton(c.cn + "分类说明", c.note)}
         <span class="result-count">${list.length} 个站点</span></div>
       <div class="${gal ? "gal" : "list"}">${list.map(gal ? cardHTML : rowHTML).join("")}</div>
     </section>`;
   }).join("");
-  if (document.querySelector(".shotbox")) setupShots();
+  setupShots();
 }
 
 /* ---------- hover 预览 ---------- */
@@ -520,16 +612,21 @@ document.addEventListener("mouseover", e => {
 });
 window.addEventListener("scroll", hidePv, { passive: true });
 
-document.getElementById("q").addEventListener("input", e => { state.q = e.target.value; render(); });
-document.getElementById("starBtn").addEventListener("click", e => {
+const searchInput = document.getElementById("q");
+function updateSearch(event){
+  if (event.isComposing || state.q === searchInput.value) return;
+  state.q = searchInput.value;
+  render();
+  window.scrollTo(0, 0);
+}
+searchInput.addEventListener("input", updateSearch);
+searchInput.addEventListener("compositionend", updateSearch);
+document.getElementById("starBtn").addEventListener("click", () => {
   state.starsOnly = !state.starsOnly;
   if (state.cat === LAB) {
     state.cat = state.directoryCat;
     history.pushState(null, "", routeHash(state.cat));
-    state.q = "";
-    document.getElementById("q").value = "";
   }
-  e.currentTarget.classList.toggle("on", state.starsOnly);
   render();
 });
 document.getElementById("seenBtn").addEventListener("click", () => {
@@ -564,7 +661,6 @@ nav.addEventListener("click", event => {
   if (button) selectCategory(button.dataset.cat);
 });
 
-const main = document.getElementById("main");
 const tooltip = document.getElementById("info-tooltip");
 let infoTarget = null;
 let infoPinned = false;

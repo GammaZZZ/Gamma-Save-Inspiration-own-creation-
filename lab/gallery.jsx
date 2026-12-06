@@ -11,7 +11,7 @@ export const components = [
     id: "liquid-orb",
     name: "Liquid Orb",
     hint: "轻触播放或暂停",
-    description: "一颗戴墨镜的流体渐变球。试试不同的流动方式和配色。",
+    description: "一颗戴墨镜的流体渐变球，可切换波浪、果冻和扩散流动，调整速度、大小和配色。",
     keywords: "React 动效 流体 渐变 Canvas",
     files: ["LiquidOrb.jsx", "liquid-orb.js"],
     download: "liquid-orb-react.zip",
@@ -45,7 +45,7 @@ export const components = [
     id: "gradient-background",
     name: "Gradient Background",
     hint: "拖动渐变图层，导出 PNG",
-    description: "完整的多图层渐变工作台，支持位置和大小调整、配色预设以及 PNG 和 React 导出。",
+    description: "完整的多图层渐变工作台，可拖动高光和渐变图层、调整位置与大小、切换配色预设，并导出 PNG 或 React 源码。",
     keywords: "Gradient Studio GradientBackground React Canvas 渐变 背景 纹理 网格 丝绸",
     studio: "./gradient-studio/",
   },
@@ -465,7 +465,7 @@ function Playground({ item, onClose }) {
   );
 }
 
-function Gallery({ items }) {
+function Gallery({ items, compact }) {
   const [selected, setSelected] = useState(null);
   const opener = useRef(null);
   const Detail = selected?.studio ? StudioDialog : Playground;
@@ -477,13 +477,12 @@ function Gallery({ items }) {
 
   return (
     <>
-      {!items.length && <div className="empty"><b>没有匹配的组件</b>试试组件名，如 DotPortrait。</div>}
-      <div className="lab-gallery">
+      <div className={compact ? "lab-search-list" : "lab-gallery"}>
         {items.map(item => (
-          <article className="lab-card" key={item.id}>
-            <Preview item={item} settings={defaults(item.id)} tile />
+          <article className={compact ? "lab-search-item" : "lab-card"} key={item.id}>
+            {!compact && <Preview item={item} settings={defaults(item.id)} tile />}
             <div className="lab-card-info">
-              <div><h3>{item.name}</h3><p>{item.hint}</p></div>
+              <div><h3>{item.name}</h3><p>{compact ? item.description : item.hint}</p></div>
               <button type="button" className="lab-compact"
                       aria-label={"查看 " + item.name + " 详情"} onClick={event => {
                         opener.current = event.currentTarget;
@@ -498,16 +497,11 @@ function Gallery({ items }) {
   );
 }
 
-export function mountGallery(host, query) {
+export function mountGallery(host, items, compact) {
   const root = createRoot(host);
-  function update(value) {
-    const words = value.trim().toLowerCase().split(/\s+/);
-    const items = components.filter(item => {
-      const terms = [item.name, item.id, item.description, item.keywords].join(" ").toLowerCase();
-      return words.every(word => terms.includes(word));
-    });
-    root.render(<Gallery items={items} />);
+  function update(nextItems, isCompact) {
+    root.render(<Gallery items={nextItems} compact={isCompact} />);
   }
-  update(query);
+  update(items, compact);
   return { update, unmount: () => root.unmount() };
 }

@@ -69,7 +69,7 @@ h1, .sec-h h2, .lab-detail h2 {
   text-wrap: balance;
 }
 h1 { margin: 0; font-size: 20px; }
-main, .lab-gallery {
+main, .directory-results, .lab-gallery {
   display: grid;
   grid-template-columns: var(--grid-columns);
   gap: var(--frame-gaps);
@@ -149,7 +149,28 @@ main, .lab-gallery {
 .tbtn.on:hover { background: var(--ink); color: var(--bg); }
 
 main { padding: 36px 0 0; }
-main > * { grid-column: 1 / -1; }
+.directory-results:empty { display: none; }
+.search-status {
+  margin: 0 0 -24px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.lab-search-list {
+  padding: 4px var(--frame-padding);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.lab-search-item + .lab-search-item { border-top: 1px solid var(--line); }
+.lab-search-item .lab-card-info { padding: 10px 0; }
+.lab-search-item .lab-card-info h3 {
+  position: static;
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 15px;
+}
+.lab-section:has(.lab-search-list) .sec-h { margin-bottom: 6px; }
+main > *, .directory-results > * { grid-column: 1 / -1; }
 .result-frame:nth-child(5n+2) { grid-column: span 7; }
 .result-frame:nth-child(5n+3) { grid-column: span 5; }
 .result-frame:nth-child(5n+4), .result-frame:nth-child(5n+5) { grid-column: span 6; }
